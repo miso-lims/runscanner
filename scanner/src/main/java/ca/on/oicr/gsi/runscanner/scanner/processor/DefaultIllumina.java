@@ -170,6 +170,8 @@ public final class DefaultIllumina extends RunProcessor {
   private static final XPathExpression COMPLETION_STATUS_NEXTSEQ =
       xpath("//CompletionStatus/text()");
   private static final XPathExpression COMPLETION_STATUS_NOVASEQ = xpath("//RunStatus/text()");
+  private static final XPathExpression COMPLETION_STATUS_NOVASEQ_2 =
+      xpath("//CompletionStatus/text()");
   private static final XPathExpression START_TIME = xpath("//RunStartTime/text()");
   private static final XPathExpression END_TIME = xpath("//RunEndTime/text()");
 
@@ -234,6 +236,14 @@ public final class DefaultIllumina extends RunProcessor {
         default:
           log.debug("New Illumina RunStatus status found: {}", status);
           return Optional.empty();
+      }
+    }
+    // Newer NovaSeq X pattern
+    status = getValueFromXml(runCompletionStatus, COMPLETION_STATUS_NOVASEQ_2);
+    if (status != null) {
+      switch (status) {
+        case "SuccessfullyCompleted":
+          return Optional.of(HealthType.COMPLETED);
       }
     }
     return Optional.empty();
