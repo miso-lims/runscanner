@@ -5,10 +5,13 @@ import static org.junit.Assert.*;
 import ca.on.oicr.gsi.Pair;
 import ca.on.oicr.gsi.runscanner.dto.NotificationDto;
 import ca.on.oicr.gsi.runscanner.dto.type.Platform;
+import ca.on.oicr.gsi.runscanner.scanner.processor.DefaultIllumina;
+import ca.on.oicr.gsi.runscanner.scanner.processor.IlluminaProcessorTest;
 import ca.on.oicr.gsi.runscanner.scanner.processor.PathType;
 import ca.on.oicr.gsi.runscanner.scanner.processor.RunProcessor;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,11 +26,15 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class SchedulerTest {
 
   private final List<Scheduler> schedulersToStop = new ArrayList<>();
+
+  @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
   @After
   public void stopSchedulers() {
@@ -413,5 +420,42 @@ public class SchedulerTest {
     assertEquals(Collections.singleton(badRunFile), scheduler.getFailedDirectories());
     assertTrue(scheduler.getCurrentWork().isEmpty());
     assertTrue(scheduler.getEpoch() > epochBefore);
+  }
+
+  private static String illuminaRootConfig(File... roots) {
+    return Arrays.stream(roots)
+        .map(
+            root ->
+                "{\"name\":\"default\",\"platformType\":\"ILLUMINA\",\"timeZone\":\"UTC\","
+                    + "\"parameters\":{},\"path\":\""
+                    + root.getPath()
+                    + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
+  }
+
+  @Test
+  public void testReadConfigurationForgetsNoRunsInRootForRemovedRoots() throws IOException {
+    File kept = temporary.newFolder("kept");
+    File removed = new File(temporary.getRoot(), "removed"); // missing, so listFiles returns null
+    File configuration = temporary.newFile("config.json");
+
+    Scheduler scheduler = new Scheduler();
+    schedulersToStop.add(scheduler);
+    Files.writeString(configuration.toPath(), illuminaRootConfig(kept, removed));
+    scheduler.setConfigurationFile(configuration.getPath());
+
+    DefaultIllumina illumina =
+        new DefaultIllumina(
+            new RunProcessor.Builder(Platform.ILLUMINA, "unittest", null), false, false);
+    illumina.getRunsFromRoot(kept).count();
+    illumina.getRunsFromRoot(removed).count();
+    assertEquals(Double.valueOf(0), IlluminaProcessorTest.noRunsInRoot(kept));
+    assertEquals(Double.valueOf(1), IlluminaProcessorTest.noRunsInRoot(removed));
+
+    Files.writeString(configuration.toPath(), illuminaRootConfig(kept));
+    scheduler.setConfigurationFile(configuration.getPath());
+
+    assertNull(IlluminaProcessorTest.noRunsInRoot(removed));
+    assertEquals(Double.valueOf(0), IlluminaProcessorTest.noRunsInRoot(kept));
   }
 }

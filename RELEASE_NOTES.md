@@ -1,6 +1,8 @@
 # Unreleased
 
-
+Changes:
+* Illumina runs are now scheduled to run newest-first, across all instruments
+* Fixed issue where an unreadable run folder would fail the whole scan
 
 # 2.11.0
 
