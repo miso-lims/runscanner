@@ -184,6 +184,63 @@ public class SchedulerTest {
         result);
   }
 
+  private static Configuration makeConfiguration(String path, Platform platform) {
+    Configuration configuration = makeConfiguration(path);
+    configureForTest(
+        configuration,
+        new RunProcessor(new RunProcessor.Builder(platform, "test-platform", (b, p) -> null)) {
+          @Override
+          public Stream<File> getRunsFromRoot(File root) {
+            return Stream.empty();
+          }
+
+          @Override
+          public PathType getPathType() {
+            return PathType.DIRECTORY;
+          }
+
+          @Override
+          public NotificationDto process(File runDirectory, TimeZone tz) {
+            throw new UnsupportedOperationException();
+          }
+        });
+    return configuration;
+  }
+
+  @Test
+  public void testScanOrderSubmitsIlluminaRunsOldestFirstAcrossInstruments() {
+    Configuration novaSeq = makeConfiguration("/data/novaSeq", Platform.ILLUMINA);
+    Configuration novaSeqX = makeConfiguration("/data/novaSeqX", Platform.ILLUMINA);
+    Configuration ultima = makeConfiguration("/data/ultima", Platform.ULTIMA);
+
+    // Each root's runs arrive oldest-first, as RunProcessor#getRunsFromRoot returns them.
+    List<List<Pair<File, Configuration>>> runsBySequencer =
+        Arrays.asList(
+            runsFor(
+                novaSeq,
+                "251001_A00469_0601_AHXXX",
+                "251120_A00469_0610_AHYYY",
+                "251205_A00469_0615_AHZZZ",
+                "251206_A00469_0616_AHQQQ"),
+            runsFor(novaSeqX, "20251202_LH00224_0300_A22", "20251204_LH00224_0301_A23"),
+            runsFor(ultima, "ultimaRun1", "ultimaRun2"));
+
+    // The Ultima runs keep the slots round-robin gives them; the Illumina slots are filled with
+    // Illumina runs oldest-first regardless of instrument, so the newest is submitted last and
+    // ends up at the head of the work queue.
+    assertEquals(
+        Arrays.asList(
+            makeRun(novaSeq, "251001_A00469_0601_AHXXX"),
+            makeRun(novaSeq, "251120_A00469_0610_AHYYY"),
+            makeRun(ultima, "ultimaRun1"),
+            makeRun(novaSeqX, "20251202_LH00224_0300_A22"),
+            makeRun(novaSeqX, "20251204_LH00224_0301_A23"),
+            makeRun(ultima, "ultimaRun2"),
+            makeRun(novaSeq, "251205_A00469_0615_AHZZZ"),
+            makeRun(novaSeq, "251206_A00469_0616_AHQQQ")),
+        Scheduler.scanOrder(runsBySequencer).collect(Collectors.toList()));
+  }
+
   @Test
   public void testRoundRobinHandlesEmptyInput() {
     List<List<Pair<File, Configuration>>> runsBySequencer = Collections.emptyList();
