@@ -6,7 +6,9 @@ import ca.on.oicr.gsi.runscanner.scanner.processor.ultima.DefaultUltima;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.prometheus.metrics.core.metrics.Gauge;
 import java.io.File;
+import java.io.FileFilter;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -74,6 +76,36 @@ public abstract class RunProcessor {
   }
 
   private static final Logger log = LoggerFactory.getLogger(RunProcessor.class);
+
+  private static final Gauge noRunsInRoot =
+      Gauge.builder()
+          .name("runscanner_no_runs_in_root")
+          .help("Whether the last attempt to list the runs in a root failed (1) or succeeded (0).")
+          .labelNames("root")
+          .register();
+
+  /** Stop reporting runscanner_no_runs_in_root for a root that is no longer configured. */
+  public static void forgetRoot(File root) {
+    noRunsInRoot.remove(root.getPath());
+  }
+
+  /**
+   * List the entries of a root that match a filter, for {@link #getRunsFromRoot(File)}.
+   *
+   * <p>If the root cannot be listed (it is not a directory, or an I/O error occurred), log it,
+   * report it as runscanner_no_runs_in_root, and return no entries, so the rest of the scan can
+   * continue.
+   */
+  protected static Stream<File> listRoot(File root, FileFilter filter) {
+    File[] entries = root.listFiles(filter);
+    if (entries == null) {
+      log.warn("Could not list runs in root: {}", root.getPath());
+      noRunsInRoot.labelValues(root.getPath()).set(1);
+      return Stream.empty();
+    }
+    noRunsInRoot.labelValues(root.getPath()).set(0);
+    return Arrays.stream(entries);
+  }
 
   /**
    * Find the builder that matches the requested parameters.

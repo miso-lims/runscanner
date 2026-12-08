@@ -6,6 +6,10 @@ import ca.on.oicr.gsi.runscanner.dto.IlluminaNotificationDto;
 import ca.on.oicr.gsi.runscanner.dto.NotificationDto;
 import ca.on.oicr.gsi.runscanner.dto.type.Platform;
 import ca.on.oicr.gsi.runscanner.scanner.processor.RunProcessor.Builder;
+import io.prometheus.metrics.model.registry.PrometheusRegistry;
+import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
+import io.prometheus.metrics.model.snapshots.GaugeSnapshot.GaugeDataPointSnapshot;
+import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
@@ -50,6 +54,34 @@ public class IlluminaProcessorTest extends AbstractProcessorTest {
             "251206_A00469_0616_AHQQQ",
             "251206_M00146_0001_X"),
         instance.getRunsFromRoot(root.getRoot()).map(File::getName).collect(Collectors.toList()));
+  }
+
+  /** The value of runscanner_no_runs_in_root for a root, or null if it has not been set. */
+  public static Double noRunsInRoot(File root) {
+    for (MetricSnapshot snapshot : PrometheusRegistry.defaultRegistry.scrape()) {
+      if (snapshot.getMetadata().getName().equals("runscanner_no_runs_in_root")) {
+        for (GaugeDataPointSnapshot point : ((GaugeSnapshot) snapshot).getDataPoints()) {
+          if (root.getPath().equals(point.getLabels().get("root"))) {
+            return point.getValue();
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void testGetRunsFromRootTreatsUnlistableRootAsEmptyAndReportsIt() throws IOException {
+    // listFiles returns null for a path that does not exist, as it does for an I/O error
+    File missing = new File(root.getRoot(), "notYetMounted");
+
+    assertEquals(0, instance.getRunsFromRoot(missing).count());
+    assertEquals(Double.valueOf(1), noRunsInRoot(missing));
+
+    // once the root can be listed again, the metric clears
+    root.newFolder("notYetMounted", "251206_M00146_0001_X");
+    assertEquals(1, instance.getRunsFromRoot(missing).count());
+    assertEquals(Double.valueOf(0), noRunsInRoot(missing));
   }
 
   @Override

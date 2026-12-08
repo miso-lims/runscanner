@@ -565,6 +565,7 @@ public class Scheduler {
     configurationLastRead = Instant.now();
     configurationTimestamp.set(configurationLastRead.getEpochSecond());
     try {
+      Set<File> previousPaths = new HashSet<>(getRoots());
       roots =
           Arrays.stream(mapper.readValue(configurationFile, SuppliedDirectoryConfig[].class))
               .map(
@@ -586,6 +587,8 @@ public class Scheduler {
                     return destination;
                   })
               .collect(Collectors.toList());
+      previousPaths.removeAll(getRoots());
+      previousPaths.forEach(RunProcessor::forgetRoot);
       configurationEntries.set(roots.size());
       isConfigurationGood = !roots.isEmpty();
     } catch (IOException e) {
