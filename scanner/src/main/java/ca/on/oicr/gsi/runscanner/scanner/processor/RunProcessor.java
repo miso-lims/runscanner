@@ -79,12 +79,12 @@ public abstract class RunProcessor {
 
   private static final Gauge noRunsInRoot =
       Gauge.builder()
-          .name("runscanner_no_runs_in_root")
+          .name("runscanner_no_readable_runs_in_root")
           .help("Whether the last attempt to list the runs in a root failed (1) or succeeded (0).")
           .labelNames("root")
           .register();
 
-  /** Stop reporting runscanner_no_runs_in_root for a root that is no longer configured. */
+  /** Stop reporting runscanner_no_readable_runs_in_root for a root that is no longer configured. */
   public static void forgetRoot(File root) {
     noRunsInRoot.remove(root.getPath());
   }
@@ -93,8 +93,8 @@ public abstract class RunProcessor {
    * List the entries of a root that match a filter, for {@link #getRunsFromRoot(File)}.
    *
    * <p>If the root cannot be listed (it is not a directory, or an I/O error occurred), log it,
-   * report it as runscanner_no_runs_in_root, and return no entries, so the rest of the scan can
-   * continue.
+   * report it as runscanner_no_readable_runs_in_root, and return no entries, so the rest of the
+   * scan can continue.
    */
   protected static Stream<File> listRoot(File root, FileFilter filter) {
     File[] entries = root.listFiles(filter);
