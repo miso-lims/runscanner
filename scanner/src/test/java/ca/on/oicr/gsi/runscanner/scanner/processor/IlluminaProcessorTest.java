@@ -56,10 +56,12 @@ public class IlluminaProcessorTest extends AbstractProcessorTest {
         instance.getRunsFromRoot(root.getRoot()).map(File::getName).collect(Collectors.toList()));
   }
 
-  /** The value of runscanner_no_runs_in_root for a root, or null if it has not been set. */
+  /**
+   * The value of runscanner_no_readable_runs_in_root for a root, or null if it has not been set.
+   */
   public static Double noRunsInRoot(File root) {
     for (MetricSnapshot snapshot : PrometheusRegistry.defaultRegistry.scrape()) {
-      if (snapshot.getMetadata().getName().equals("runscanner_no_runs_in_root")) {
+      if (snapshot.getMetadata().getName().equals("runscanner_no_readable_runs_in_root")) {
         for (GaugeDataPointSnapshot point : ((GaugeSnapshot) snapshot).getDataPoints()) {
           if (root.getPath().equals(point.getLabels().get("root"))) {
             return point.getValue();
