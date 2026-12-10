@@ -1,5 +1,8 @@
 # Unreleased
 
+Changes:
+* Add Prometheus counters `runscanner_gcs_ls_requests` and `runscanner_gcs_cat_requests` for the
+  total number of Google Cloud Storage list and file read requests (successful and failed)
 
 
 # 2.11.0
