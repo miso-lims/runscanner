@@ -54,6 +54,22 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
           .labelNames("bucket")
           .register();
 
+  private static final Counter gcs_ls_requests =
+      Counter.builder()
+          .name("runscanner_gcs_ls_requests")
+          .help(
+              "Total number of Google Cloud Storage list (ls) requests made, successful or failed.")
+          .labelNames("bucket")
+          .register();
+
+  private static final Counter gcs_cat_requests =
+      Counter.builder()
+          .name("runscanner_gcs_cat_requests")
+          .help(
+              "Total number of Google Cloud Storage file read (cat) requests made, successful or failed.")
+          .labelNames("bucket")
+          .register();
+
   private final Storage storage;
 
   public GoogleBucketStorageClient(String googleCredentialsFile) throws IOException {
@@ -81,6 +97,7 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
 
     List<UltimaStorageEntry> entries = new ArrayList<>();
     try {
+      gcs_ls_requests.labelValues(bucket).inc();
       storage
           .list(bucket, options.toArray(new Storage.BlobListOption[0]))
           .iterateAll()
@@ -108,6 +125,7 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
 
     byte[] content;
     try {
+      gcs_cat_requests.labelValues(bucket).inc();
       content = storage.readAllBytes(BlobId.of(bucket, blobName));
     } catch (StorageException e) {
       gcs_file_read_failed.labelValues(bucket).inc();

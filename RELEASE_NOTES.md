@@ -1,6 +1,8 @@
 # Unreleased
 
 Changes:
+* Add Prometheus counters `runscanner_gcs_ls_requests` and `runscanner_gcs_cat_requests` for the
+  total number of Google Cloud Storage list and file read requests (successful and failed)
 * Illumina runs are now scheduled to run newest-first, across all instruments
 * Fixed issue where an unreadable run folder would fail the whole scan
 
