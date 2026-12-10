@@ -22,5 +22,9 @@
   "analysisstatus": "0220",
   "indel_rate":0.52,
   "Analysis_Start_Time": "2024-05-07 12:00:00",
-  "AnalysisRecipe": "TestAnalysisRecipe"
+  "AnalysisRecipe": "TestAnalysisRecipe",
+  "SampleDbVersion": "2.3.4",
+  "PegasusVersion": "5.6.7",
+  "PhotometryVersion": null,
+  "Golden_Model": "TestGoldenModel"
 }

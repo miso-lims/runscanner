@@ -1,8 +1,10 @@
 package ca.on.oicr.gsi.runscanner.scanner.processor;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -38,7 +40,9 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
+import java.util.TreeMap;
 import java.util.zip.CRC32C;
 import org.apache.commons.io.FileUtils;
 import org.junit.Test;
@@ -198,7 +202,7 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     UltimaWorkflowRun workflowRun = workflowRuns.get(0);
     assertEquals("CRAMGeneration", workflowRun.getWorkflowName());
     assertEquals(WorkflowRunStatus.COMPLETE, workflowRun.getWorkflowRunStatus());
-    assertEquals("TestAnalysisRecipe", workflowRun.getSoftwareVersion());
+    assertExpectedSoftware(workflowRun);
     // "Eastern Standard Time" is not a valid Java timezone ID so TimeZone.getTimeZone() falls back
     // to UTC, meaning the parsed Analysis_Start_Time is interpreted as-is in UTC.
     assertEquals(Instant.parse("2024-05-07T12:00:00Z"), workflowRun.getStartTime());
@@ -463,7 +467,7 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     UltimaWorkflowRun emSeqWorkflowRun = pipelineRun.get("EmSeq");
     assertNotNull(emSeqWorkflowRun);
     assertEquals(WorkflowRunStatus.COMPLETE, emSeqWorkflowRun.getWorkflowRunStatus());
-    assertEquals("TestAnalysisRecipe", emSeqWorkflowRun.getSoftwareVersion());
+    assertExpectedSoftware(emSeqWorkflowRun);
     assertEquals(Instant.parse("2024-05-07T12:00:00Z"), emSeqWorkflowRun.getStartTime());
 
     // Only the barcode folder with a _mergeContext.csv file gets an EmSeq analysis unit.
@@ -578,5 +582,20 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
   @Test
   public void testGoldens() throws IOException {
     checkDirectory("/ultima");
+  }
+
+  private static void assertExpectedSoftware(UltimaWorkflowRun workflowRun) {
+    Map<String, String> expected = new TreeMap<>();
+    expected.put("sampleDbVersion", "2.3.4");
+    expected.put("pegasusVersion", "5.6.7");
+    // Present but null in Nexus: kept with a null value
+    expected.put("photometryVersion", null);
+    expected.put("sequencingRecipe", "UG_116cycles_Baseline_1.8.0.0");
+    expected.put("analysisRecipe", "TestAnalysisRecipe");
+    expected.put("model", "TestGoldenModel");
+    // AnalysisVersion is absent from the Nexus response, so it is not in the map
+    assertEquals(expected, workflowRun.getSoftware());
+    assertTrue(workflowRun.getSoftware().containsKey("photometryVersion"));
+    assertFalse(workflowRun.getSoftware().containsKey("analysisVersion"));
   }
 }

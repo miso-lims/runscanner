@@ -1,6 +1,9 @@
 # Unreleased
 
 Changes:
+* Ultima workflow runs now have a `software` map that replaces `softwareVersion`
+    `softwareVersion` moved from `WorkflowRun` to `DragenWorkflowRun`
+    `sampleDbVersion`, `pegasusVersion`, `photometryVersion`, `sequencingRecipe`, `analysisRecipe`, `analysisVersion` and `model` (from `Golden_Model`)
 * Illumina runs are now scheduled to run newest-first, across all instruments
 * Fixed issue where an unreadable run folder would fail the whole scan
 
