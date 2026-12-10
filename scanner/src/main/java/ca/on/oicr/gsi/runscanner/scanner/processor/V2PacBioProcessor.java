@@ -154,8 +154,7 @@ public class V2PacBioProcessor extends RunProcessor {
 
   @Override
   public Stream<File> getRunsFromRoot(File root) {
-    return Arrays.stream(
-        root.listFiles(f -> f.isDirectory() && RUN_DIRECTORY.matcher(f.getName()).matches()));
+    return listRoot(root, f -> f.isDirectory() && RUN_DIRECTORY.matcher(f.getName()).matches());
   }
 
   @Override

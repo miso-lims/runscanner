@@ -3,6 +3,7 @@ package ca.on.oicr.gsi.runscanner.scanner;
 import ca.on.oicr.gsi.Pair;
 import ca.on.oicr.gsi.runscanner.dto.NotificationDto;
 import ca.on.oicr.gsi.runscanner.dto.type.Platform;
+import ca.on.oicr.gsi.runscanner.scanner.processor.DefaultIllumina;
 import ca.on.oicr.gsi.runscanner.scanner.processor.PathType;
 import ca.on.oicr.gsi.runscanner.scanner.processor.RunProcessor;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,7 +18,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -410,7 +413,10 @@ public class Scheduler {
    * than exhausting one list before moving to the next.
    *
    * <p>This is used so that, when there is a backlog of runs to process, no single sequencer's runs
-   * monopolize the processing queue ahead of another's.
+   * monopolize the processing queue ahead of another's. {@link #scanOrder} keeps this only for
+   * non-Illumina platforms: it refills the slots this assigns to Illumina runs with all Illumina
+   * runs in date order, so Illumina runs are prioritized by date rather than shared fairly between
+   * sequencers.
    */
   protected static Stream<Pair<File, Configuration>> roundRobin(
       List<List<Pair<File, Configuration>>> sequencerRuns) {
@@ -425,6 +431,32 @@ public class Scheduler {
       }
     }
     return mergedRuns.stream();
+  }
+
+  /**
+   * Order runs for submission to {@link #workPool}, which processes the last-submitted run first.
+   *
+   * <p>Runs are interleaved by {@link #roundRobin}, then the slots holding Illumina runs are
+   * refilled with all the Illumina runs oldest-first, regardless of which sequencer they came from.
+   * Other platforms keep their round-robin slots.
+   */
+  protected static Stream<Pair<File, Configuration>> scanOrder(
+      List<List<Pair<File, Configuration>>> sequencerRuns) {
+    List<Pair<File, Configuration>> runs = roundRobin(sequencerRuns).collect(Collectors.toList());
+    Predicate<Pair<File, Configuration>> isIllumina =
+        run -> run.second().getProcessor().getPlatformType() == Platform.ILLUMINA;
+    Iterator<Pair<File, Configuration>> illuminaOldestFirst =
+        runs.stream()
+            .filter(isIllumina)
+            .sorted(Comparator.comparing(Pair::first, DefaultIllumina.OLDEST_FIRST))
+            .collect(Collectors.toList())
+            .iterator();
+    for (int i = 0; i < runs.size(); i++) {
+      if (isIllumina.test(runs.get(i))) {
+        runs.set(i, illuminaOldestFirst.next());
+      }
+    }
+    return runs.stream();
   }
 
   private static boolean isSubDirectory(File baseDirectory, File subDirectory) {
@@ -533,6 +565,7 @@ public class Scheduler {
     configurationLastRead = Instant.now();
     configurationTimestamp.set(configurationLastRead.getEpochSecond());
     try {
+      Set<File> previousPaths = new HashSet<>(getRoots());
       roots =
           Arrays.stream(mapper.readValue(configurationFile, SuppliedDirectoryConfig[].class))
               .map(
@@ -554,6 +587,8 @@ public class Scheduler {
                     return destination;
                   })
               .collect(Collectors.toList());
+      previousPaths.removeAll(getRoots());
+      previousPaths.forEach(RunProcessor::forgetRoot);
       configurationEntries.set(roots.size());
       isConfigurationGood = !roots.isEmpty();
     } catch (IOException e) {
@@ -595,9 +630,11 @@ public class Scheduler {
                     StreamCountSpy<Pair<File, Configuration>> accepted =
                         new StreamCountSpy<>(acceptedDirectories);
                     AutoCloseable timer = scanTime.start()) {
-                  // RunProcessor#getRunsFromRoot returns runs oldest-first then
-                  // the newest run in each batch end up at the head of the queue
-                  roundRobin(
+                  // scanOrder submits Illumina runs oldest-first across all instruments, and
+                  // workPool runs the last-submitted task first, so the newest Illumina run
+                  // found by this scan ends up at the head of the queue; other platforms keep
+                  // their round-robin order, newest-last per sequencer
+                  scanOrder(
                           roots.stream() //
                               .filter(Configuration::isValid) //
                               .map(

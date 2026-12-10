@@ -28,7 +28,9 @@ import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -248,13 +250,47 @@ public final class DefaultIllumina extends RunProcessor {
     this.scanDragen = scanDragen;
   }
 
+  /**
+   * The date an Illumina run started, from the portion of its name before the first underscore,
+   * which is yyMMdd for older instruments and yyyyMMdd for newer ones.
+   *
+   * @return the date, or empty if that portion is not a valid date in either format
+   */
+  private static Optional<LocalDate> runDate(File run) {
+    String name = run.getName();
+    int underscore = name.indexOf('_');
+    String prefix = underscore < 0 ? name : name.substring(0, underscore);
+    if ((prefix.length() != 6 && prefix.length() != 8)
+        || !prefix.chars().allMatch(Character::isDigit)) {
+      return Optional.empty();
+    }
+    int yearLength = prefix.length() - 4;
+    int year = Integer.parseInt(prefix.substring(0, yearLength)) + (yearLength == 2 ? 2000 : 0);
+    try {
+      return Optional.of(
+          LocalDate.of(
+              year,
+              Integer.parseInt(prefix.substring(yearLength, yearLength + 2)),
+              Integer.parseInt(prefix.substring(yearLength + 2))));
+    } catch (DateTimeException e) {
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Orders Illumina runs oldest-first by the date in their name, then by name. Runs whose names do
+   * not start with a date are treated as older than all others.
+   */
+  public static final Comparator<File> OLDEST_FIRST =
+      Comparator.comparing(
+              (File run) -> runDate(run).orElse(null),
+              Comparator.nullsFirst(Comparator.naturalOrder()))
+          .thenComparing(File::getName);
+
   @Override
   public Stream<File> getRunsFromRoot(File root) {
-    return Arrays.stream(
-            root.listFiles(f -> f.isDirectory() && !f.getName().equals("Instrument"))) //
-        // illumina run directory names start with yymmdd or yyyymmdd for newer instruments, so
-        // sorting names ascending sorts runs oldest-first.
-        .sorted(Comparator.comparing(File::getName));
+    return listRoot(root, f -> f.isDirectory() && !f.getName().equals("Instrument"))
+        .sorted(OLDEST_FIRST);
   }
 
   private boolean isLaneComplete(Path laneDir, IlluminaNotificationDto dto) {

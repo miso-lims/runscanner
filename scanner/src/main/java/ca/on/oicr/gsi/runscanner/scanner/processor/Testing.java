@@ -4,7 +4,6 @@ import ca.on.oicr.gsi.runscanner.dto.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,7 +41,7 @@ public class Testing extends RunProcessor {
 
   @Override
   public Stream<File> getRunsFromRoot(File root) {
-    return Arrays.stream(root.listFiles(File::isDirectory));
+    return listRoot(root, File::isDirectory);
   }
 
   @Override

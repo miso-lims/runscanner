@@ -5,10 +5,13 @@ import static org.junit.Assert.*;
 import ca.on.oicr.gsi.Pair;
 import ca.on.oicr.gsi.runscanner.dto.NotificationDto;
 import ca.on.oicr.gsi.runscanner.dto.type.Platform;
+import ca.on.oicr.gsi.runscanner.scanner.processor.DefaultIllumina;
+import ca.on.oicr.gsi.runscanner.scanner.processor.IlluminaProcessorTest;
 import ca.on.oicr.gsi.runscanner.scanner.processor.PathType;
 import ca.on.oicr.gsi.runscanner.scanner.processor.RunProcessor;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,11 +26,15 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class SchedulerTest {
 
   private final List<Scheduler> schedulersToStop = new ArrayList<>();
+
+  @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
   @After
   public void stopSchedulers() {
@@ -182,6 +189,63 @@ public class SchedulerTest {
             makeRun(sequencerA, "run3"),
             makeRun(sequencerA, "run4")),
         result);
+  }
+
+  private static Configuration makeConfiguration(String path, Platform platform) {
+    Configuration configuration = makeConfiguration(path);
+    configureForTest(
+        configuration,
+        new RunProcessor(new RunProcessor.Builder(platform, "test-platform", (b, p) -> null)) {
+          @Override
+          public Stream<File> getRunsFromRoot(File root) {
+            return Stream.empty();
+          }
+
+          @Override
+          public PathType getPathType() {
+            return PathType.DIRECTORY;
+          }
+
+          @Override
+          public NotificationDto process(File runDirectory, TimeZone tz) {
+            throw new UnsupportedOperationException();
+          }
+        });
+    return configuration;
+  }
+
+  @Test
+  public void testScanOrderSubmitsIlluminaRunsOldestFirstAcrossInstruments() {
+    Configuration novaSeq = makeConfiguration("/data/novaSeq", Platform.ILLUMINA);
+    Configuration novaSeqX = makeConfiguration("/data/novaSeqX", Platform.ILLUMINA);
+    Configuration ultima = makeConfiguration("/data/ultima", Platform.ULTIMA);
+
+    // Each root's runs arrive oldest-first, as RunProcessor#getRunsFromRoot returns them.
+    List<List<Pair<File, Configuration>>> runsBySequencer =
+        Arrays.asList(
+            runsFor(
+                novaSeq,
+                "251001_A00469_0601_AHXXX",
+                "251120_A00469_0610_AHYYY",
+                "251205_A00469_0615_AHZZZ",
+                "251206_A00469_0616_AHQQQ"),
+            runsFor(novaSeqX, "20251202_LH00224_0300_A22", "20251204_LH00224_0301_A23"),
+            runsFor(ultima, "ultimaRun1", "ultimaRun2"));
+
+    // The Ultima runs keep the slots round-robin gives them; the Illumina slots are filled with
+    // Illumina runs oldest-first regardless of instrument, so the newest is submitted last and
+    // ends up at the head of the work queue.
+    assertEquals(
+        Arrays.asList(
+            makeRun(novaSeq, "251001_A00469_0601_AHXXX"),
+            makeRun(novaSeq, "251120_A00469_0610_AHYYY"),
+            makeRun(ultima, "ultimaRun1"),
+            makeRun(novaSeqX, "20251202_LH00224_0300_A22"),
+            makeRun(novaSeqX, "20251204_LH00224_0301_A23"),
+            makeRun(ultima, "ultimaRun2"),
+            makeRun(novaSeq, "251205_A00469_0615_AHZZZ"),
+            makeRun(novaSeq, "251206_A00469_0616_AHQQQ")),
+        Scheduler.scanOrder(runsBySequencer).collect(Collectors.toList()));
   }
 
   @Test
@@ -356,5 +420,42 @@ public class SchedulerTest {
     assertEquals(Collections.singleton(badRunFile), scheduler.getFailedDirectories());
     assertTrue(scheduler.getCurrentWork().isEmpty());
     assertTrue(scheduler.getEpoch() > epochBefore);
+  }
+
+  private static String illuminaRootConfig(File... roots) {
+    return Arrays.stream(roots)
+        .map(
+            root ->
+                "{\"name\":\"default\",\"platformType\":\"ILLUMINA\",\"timeZone\":\"UTC\","
+                    + "\"parameters\":{},\"path\":\""
+                    + root.getPath()
+                    + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
+  }
+
+  @Test
+  public void testReadConfigurationForgetsNoRunsInRootForRemovedRoots() throws IOException {
+    File kept = temporary.newFolder("kept");
+    File removed = new File(temporary.getRoot(), "removed"); // missing, so listFiles returns null
+    File configuration = temporary.newFile("config.json");
+
+    Scheduler scheduler = new Scheduler();
+    schedulersToStop.add(scheduler);
+    Files.writeString(configuration.toPath(), illuminaRootConfig(kept, removed));
+    scheduler.setConfigurationFile(configuration.getPath());
+
+    DefaultIllumina illumina =
+        new DefaultIllumina(
+            new RunProcessor.Builder(Platform.ILLUMINA, "unittest", null), false, false);
+    illumina.getRunsFromRoot(kept).count();
+    illumina.getRunsFromRoot(removed).count();
+    assertEquals(Double.valueOf(0), IlluminaProcessorTest.noRunsInRoot(kept));
+    assertEquals(Double.valueOf(1), IlluminaProcessorTest.noRunsInRoot(removed));
+
+    Files.writeString(configuration.toPath(), illuminaRootConfig(kept));
+    scheduler.setConfigurationFile(configuration.getPath());
+
+    assertNull(IlluminaProcessorTest.noRunsInRoot(removed));
+    assertEquals(Double.valueOf(0), IlluminaProcessorTest.noRunsInRoot(kept));
   }
 }
