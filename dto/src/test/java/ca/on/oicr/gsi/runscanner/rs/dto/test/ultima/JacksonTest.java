@@ -15,6 +15,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -38,6 +40,15 @@ public class JacksonTest {
     JsonNode node = mapper.valueToTree(makeCramFile());
     Assert.assertEquals("AAAAAA==", node.get("crc32cBase64Checksum").asText());
     Assert.assertFalse(node.has("crc32Checksum"));
+  }
+
+  @Test
+  public void testWorkflowRunSoftwareFieldName() throws Exception {
+    JsonNode node = mapper.valueToTree(makeUltimaWorkflowRun());
+    Assert.assertEquals("TestRecipe_1.0", node.get("software").get("analysisRecipe").asText());
+    Assert.assertTrue(node.get("software").get("photometryVersion").isNull());
+    // Ultima reports software through the software map only
+    Assert.assertFalse(node.has("softwareVersion"));
   }
 
   @Test
@@ -110,7 +121,11 @@ public class JacksonTest {
   private UltimaWorkflowRun makeUltimaWorkflowRun() {
     UltimaWorkflowRun workflowRun = new UltimaWorkflowRun("CRAMGeneration");
     workflowRun.setStartTime(Instant.MIN);
-    workflowRun.setSoftwareVersion("TestRecipe_1.0");
+    Map<String, String> software = new TreeMap<>();
+    software.put("analysisRecipe", "TestRecipe_1.0");
+    software.put("pegasusVersion", "1.2.3");
+    software.put("photometryVersion", null);
+    workflowRun.setSoftware(software);
     workflowRun.complete();
     workflowRun.setAnalysisOutputs(List.of(makeAnalysisUnit()));
     return workflowRun;
@@ -145,7 +160,8 @@ public class JacksonTest {
     Assert.assertEquals(one.getWorkflowName(), two.getWorkflowName());
     Assert.assertEquals(WorkflowRunStatus.COMPLETE, two.getWorkflowRunStatus());
     Assert.assertEquals(one.getStartTime(), two.getStartTime());
-    Assert.assertEquals(one.getSoftwareVersion(), two.getSoftwareVersion());
+    Assert.assertEquals(one.getSoftware(), two.getSoftware());
+    Assert.assertTrue(two.getSoftware().containsKey("photometryVersion"));
     Assert.assertEquals(one.getAnalysisOutputs().size(), two.getAnalysisOutputs().size());
     assertAnalysisUnitEqual(one.getAnalysisOutputs().get(0), two.getAnalysisOutputs().get(0));
   }

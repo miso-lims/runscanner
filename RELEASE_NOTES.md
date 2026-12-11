@@ -1,6 +1,9 @@
 # Unreleased
 
 Changes:
+* Ultima workflow runs now have a `software` map that replaces `softwareVersion`
+    `softwareVersion` moved from `WorkflowRun` to `DragenWorkflowRun`
+    `sampleDbVersion`, `pegasusVersion`, `photometryVersion`, `sequencingRecipe`, `analysisRecipe`, `analysisVersion` and `model` (from `Golden_Model`)
 * Add Prometheus counters `runscanner_gcs_ls_requests` and `runscanner_gcs_cat_requests` for the
   total number of Google Cloud Storage list and file read requests (successful and failed)
 * Illumina runs are now scheduled to run newest-first, across all instruments

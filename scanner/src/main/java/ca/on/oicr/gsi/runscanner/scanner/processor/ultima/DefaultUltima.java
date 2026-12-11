@@ -398,6 +398,31 @@ public class DefaultUltima extends RunProcessor {
     return buildWorkflowRun("EmSeq", json, uploadStatus, emSeqUnits);
   }
 
+  // Collect the software fields from a Nexus run summary. Omit missing fields
+  private static Map<String, String> extractSoftware(JsonNode json) {
+    // Nexus run summary software fields, mapped to the key they are served under
+    Map<String, String> nexusSoftwareFields =
+        Map.of(
+            "SampleDbVersion", "sampleDbVersion",
+            "PegasusVersion", "pegasusVersion",
+            "PhotometryVersion", "photometryVersion",
+            "SequencingRecipe", "sequencingRecipe",
+            "AnalysisRecipe", "analysisRecipe",
+            "AnalysisVersion", "analysisVersion",
+            "Golden_Model", "model");
+    Map<String, String> software = new TreeMap<>();
+
+    nexusSoftwareFields.forEach(
+        (nexusKey, softwareKey) -> {
+          if (!json.has(nexusKey)) {
+            return;
+          }
+          JsonNode value = json.get(nexusKey);
+          software.put(softwareKey, value.isNull() ? null : value.asText());
+        });
+    return software;
+  }
+
   private UltimaWorkflowRun buildWorkflowRun(
       String workflowName,
       JsonNode json,
@@ -413,7 +438,7 @@ public class DefaultUltima extends RunProcessor {
       LocalDateTime ldt = LocalDateTime.parse(analysisStartStr, NEXUS_DATE_FORMATTER);
       workflowRun.setStartTime(extractTime(ldt, json.path("timezone").asText()));
     }
-    workflowRun.setSoftwareVersion(json.path("AnalysisRecipe").asText(null));
+    workflowRun.setSoftware(extractSoftware(json));
 
     // Mirror uploadStatus: only COMPLETE and FAILED have explicit terminal states
     if (uploadStatus == UltimaProcessStatus.COMPLETE) {

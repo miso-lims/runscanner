@@ -10,6 +10,7 @@ import java.util.Objects;
 
 public class DragenWorkflowRun extends WorkflowRun {
   private List<DragenAnalysisUnit> analysisOutputs = new LinkedList<>();
+  private String softwareVersion;
 
   public DragenWorkflowRun(@JsonProperty("workflowName") String workflowName) {
     super(workflowName);
@@ -17,6 +18,14 @@ public class DragenWorkflowRun extends WorkflowRun {
 
   public List<DragenAnalysisUnit> getAnalysisOutputs() {
     return analysisOutputs;
+  }
+
+  public String getSoftwareVersion() {
+    return softwareVersion;
+  }
+
+  public void setSoftwareVersion(String softwareVersion) {
+    this.softwareVersion = softwareVersion;
   }
 
   public DragenAnalysisUnit get(String sample, String lane, String index1, String index2) {
