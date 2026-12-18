@@ -139,15 +139,10 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     when(runFolderEntry.getName()).thenReturn(runFolderName);
     when(runFolderEntry.getFullPath()).thenReturn(runFolderFullPath);
 
-    // Barcode folder entry returned when listing the run folder
-    UltimaStorageEntry barcodeFolderEntry = mock(UltimaStorageEntry.class);
-    when(barcodeFolderEntry.isDirectory()).thenReturn(true);
-    when(barcodeFolderEntry.getName()).thenReturn(barcodeFolderName);
-    when(barcodeFolderEntry.getFullPath()).thenReturn(barcodeFolderFullPath);
-
     UltimaStorageEntry cramEntry = mock(UltimaStorageEntry.class);
     when(cramEntry.isDirectory()).thenReturn(false);
     when(cramEntry.getName()).thenReturn(cramFileName);
+    when(cramEntry.getFullPath()).thenReturn(barcodeFolderFullPath + cramFileName);
     when(cramEntry.getPath())
         .thenReturn(URI.create("gs://" + barcodeFolderFullPath + cramFileName));
     when(cramEntry.getCrc32cBase64Checksum()).thenReturn("AAAAAA==");
@@ -172,10 +167,10 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     // Listing the sequencer root (local test resource path) returns the run folder
     when(mockStorageClient.ls(directory.getParentFile().getPath()))
         .thenReturn(List.of(runFolderEntry));
-    // Listing the run folder (bucket/path) returns the barcode folder
-    when(mockStorageClient.ls(runFolderFullPath)).thenReturn(List.of(barcodeFolderEntry));
-    // Listing the barcode folder returns the CRAM and metadata files
-    when(mockStorageClient.ls(barcodeFolderFullPath)).thenReturn(List.of(cramEntry, metaEntry));
+    // Recursively listing the run folder (bucket/path) returns every file in every barcode folder,
+    // as GCS does: no folder entries
+    when(mockStorageClient.lsRecursive(runFolderFullPath))
+        .thenReturn(List.of(cramEntry, metaEntry));
     when(mockStorageClient.readFile(barcodeFolderFullPath + metaFileName))
         .thenReturn(CRAM_STATS_CSV);
 
@@ -226,6 +221,11 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     assertEquals(fixedTime.toInstant(), cramFile.getCreatedTime());
     assertEquals(fixedTime.toInstant(), cramFile.getModifiedTime());
     assertEquals(Long.valueOf(1111L), cramFile.getReadCount());
+
+    // The run folder is listed once, recursively, rather than once per barcode folder
+    verify(mockStorageClient).lsRecursive(runFolderFullPath);
+    verify(mockStorageClient, never()).ls(runFolderFullPath);
+    verify(mockStorageClient, never()).ls(barcodeFolderFullPath);
   }
 
   /**
@@ -303,11 +303,6 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     when(runFolderEntry.getName()).thenReturn(runFolderName);
     when(runFolderEntry.getFullPath()).thenReturn(runFolderFullPath);
 
-    UltimaStorageEntry barcodeFolderEntry = mock(UltimaStorageEntry.class);
-    when(barcodeFolderEntry.isDirectory()).thenReturn(true);
-    when(barcodeFolderEntry.getName()).thenReturn(barcodeFolderName);
-    when(barcodeFolderEntry.getFullPath()).thenReturn(barcodeFolderFullPath);
-
     UltimaStorageEntry cramEntry = mock(UltimaStorageEntry.class);
     when(cramEntry.isDirectory()).thenReturn(false);
     when(cramEntry.getName()).thenReturn(cramFileName);
@@ -323,8 +318,7 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     when(mockStorageClient.ls(any())).thenReturn(Collections.emptyList());
     when(mockStorageClient.ls(directory.getParentFile().getPath()))
         .thenReturn(List.of(runFolderEntry));
-    when(mockStorageClient.ls(runFolderFullPath)).thenReturn(List.of(barcodeFolderEntry));
-    when(mockStorageClient.ls(barcodeFolderFullPath)).thenReturn(barcodeFolderContents);
+    when(mockStorageClient.lsRecursive(runFolderFullPath)).thenReturn(barcodeFolderContents);
 
     DefaultUltima processor =
         new DefaultUltima(
@@ -383,19 +377,10 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     when(runFolderEntry.getName()).thenReturn(runFolderName);
     when(runFolderEntry.getFullPath()).thenReturn(runFolderFullPath);
 
-    UltimaStorageEntry emSeqBarcodeFolderEntry = mock(UltimaStorageEntry.class);
-    when(emSeqBarcodeFolderEntry.isDirectory()).thenReturn(true);
-    when(emSeqBarcodeFolderEntry.getName()).thenReturn(emSeqBarcodeFolderName);
-    when(emSeqBarcodeFolderEntry.getFullPath()).thenReturn(emSeqBarcodeFolderFullPath);
-
-    UltimaStorageEntry cramOnlyBarcodeFolderEntry = mock(UltimaStorageEntry.class);
-    when(cramOnlyBarcodeFolderEntry.isDirectory()).thenReturn(true);
-    when(cramOnlyBarcodeFolderEntry.getName()).thenReturn(cramOnlyBarcodeFolderName);
-    when(cramOnlyBarcodeFolderEntry.getFullPath()).thenReturn(cramOnlyBarcodeFolderFullPath);
-
     UltimaStorageEntry cramEntry = mock(UltimaStorageEntry.class);
     when(cramEntry.isDirectory()).thenReturn(false);
     when(cramEntry.getName()).thenReturn(cramFileName);
+    when(cramEntry.getFullPath()).thenReturn(emSeqBarcodeFolderFullPath + cramFileName);
     when(cramEntry.getPath())
         .thenReturn(URI.create("gs://" + emSeqBarcodeFolderFullPath + cramFileName));
     when(cramEntry.getCrc32cBase64Checksum()).thenReturn("AAAAAA==");
@@ -406,6 +391,8 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     UltimaStorageEntry mergeContextEntry = mock(UltimaStorageEntry.class);
     when(mergeContextEntry.isDirectory()).thenReturn(false);
     when(mergeContextEntry.getName()).thenReturn(mergeContextFileName);
+    when(mergeContextEntry.getFullPath())
+        .thenReturn(emSeqBarcodeFolderFullPath + mergeContextFileName);
     when(mergeContextEntry.getPath())
         .thenReturn(URI.create("gs://" + emSeqBarcodeFolderFullPath + mergeContextFileName));
     when(mergeContextEntry.getCrc32cBase64Checksum()).thenReturn("BBBBBB==");
@@ -416,6 +403,7 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     UltimaStorageEntry cramOnlyEntry = mock(UltimaStorageEntry.class);
     when(cramOnlyEntry.isDirectory()).thenReturn(false);
     when(cramOnlyEntry.getName()).thenReturn(cramOnlyFileName);
+    when(cramOnlyEntry.getFullPath()).thenReturn(cramOnlyBarcodeFolderFullPath + cramOnlyFileName);
     when(cramOnlyEntry.getPath())
         .thenReturn(URI.create("gs://" + cramOnlyBarcodeFolderFullPath + cramOnlyFileName));
     when(cramOnlyEntry.getCrc32cBase64Checksum()).thenReturn("CCCCCC==");
@@ -434,12 +422,12 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     when(mockStorageClient.readFile(any())).thenReturn(CRAM_STATS_CSV);
     when(mockStorageClient.ls(directory.getParentFile().getPath()))
         .thenReturn(List.of(runFolderEntry));
-    when(mockStorageClient.ls(runFolderFullPath))
-        .thenReturn(List.of(emSeqBarcodeFolderEntry, cramOnlyBarcodeFolderEntry));
-    when(mockStorageClient.ls(emSeqBarcodeFolderFullPath))
-        .thenReturn(List.of(cramEntry, cramStatsEntry, mergeContextEntry));
-    when(mockStorageClient.ls(cramOnlyBarcodeFolderFullPath))
-        .thenReturn(List.of(cramOnlyEntry, cramOnlyStatsEntry));
+    // One recursive listing of the run folder returns the files of both barcode folders, in no
+    // particular order: they are grouped by barcode folder by the processor
+    when(mockStorageClient.lsRecursive(runFolderFullPath))
+        .thenReturn(
+            List.of(
+                cramOnlyStatsEntry, cramEntry, cramOnlyEntry, mergeContextEntry, cramStatsEntry));
 
     DefaultUltima processor =
         new DefaultUltima(
@@ -461,8 +449,17 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
     UltimaWorkflowRun cramWorkflowRun = pipelineRun.get("CRAMGeneration");
     assertNotNull(cramWorkflowRun);
     assertEquals(WorkflowRunStatus.COMPLETE, cramWorkflowRun.getWorkflowRunStatus());
-    // One CRAM analysis unit per barcode folder, regardless of EM-seq output.
-    assertEquals(2, cramWorkflowRun.getAnalysisOutputs().size());
+    // One CRAM analysis unit per barcode folder, regardless of EM-seq output, sorted by folder
+    List<UltimaAnalysisUnit> cramUnits = cramWorkflowRun.getAnalysisOutputs();
+    assertEquals(2, cramUnits.size());
+    assertEquals("TT", cramUnits.get(0).getBarcode());
+    assertEquals(
+        URI.create("gs://" + emSeqBarcodeFolderFullPath + cramFileName),
+        cramUnits.get(0).getFiles().get(0).getPath());
+    assertEquals("AA", cramUnits.get(1).getBarcode());
+    assertEquals(
+        URI.create("gs://" + cramOnlyBarcodeFolderFullPath + cramOnlyFileName),
+        cramUnits.get(1).getFiles().get(0).getPath());
 
     UltimaWorkflowRun emSeqWorkflowRun = pipelineRun.get("EmSeq");
     assertNotNull(emSeqWorkflowRun);
@@ -534,6 +531,11 @@ public class UltimaProcessorTest extends AbstractProcessorTest {
       Path cramFile = Files.createFile(barcodeFolder.resolve("123456-lib1-lib2-TT.cram"));
       Files.write(cramFile, new byte[1000]);
       Files.writeString(barcodeFolder.resolve("123456-lib1-lib2-TT.csv"), CRAM_STATS_CSV);
+      // The run folder is listed recursively: run-level files and files nested below a barcode
+      // folder are not part of any barcode's output
+      Files.writeString(runFolder.resolve("run-level.cram"), "");
+      Path nestedFolder = Files.createDirectory(barcodeFolder.resolve("nested"));
+      Files.writeString(nestedFolder.resolve("nested.cram"), "");
 
       DefaultUltima processor =
           new DefaultUltima(

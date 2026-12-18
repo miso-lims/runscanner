@@ -8,6 +8,8 @@ Changes:
   total number of Google Cloud Storage list and file read requests (successful and failed)
 * Illumina runs are now scheduled to run newest-first, across all instruments
 * Fixed issue where an unreadable run folder would fail the whole scan
+* Ultima run folders are now listed with a single recursive Google Cloud Storage request per run,
+  grouped by barcode folder in Run Scanner, instead of one request per barcode folder
 
 # 2.11.0
 

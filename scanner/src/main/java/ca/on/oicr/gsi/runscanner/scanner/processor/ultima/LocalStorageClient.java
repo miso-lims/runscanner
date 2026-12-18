@@ -37,6 +37,21 @@ public class LocalStorageClient implements UltimaStorageClient {
     return entries;
   }
 
+  /** Mimics: ls -R {path}. Includes both files and directories, but not {path} itself. */
+  @Override
+  public List<UltimaStorageEntry> lsRecursive(String path) throws IOException {
+    Path dir = Paths.get(path);
+    List<Path> descendants;
+    try (Stream<Path> stream = Files.walk(dir)) {
+      descendants = stream.filter(p -> !p.equals(dir)).toList();
+    }
+    List<UltimaStorageEntry> entries = new ArrayList<>();
+    for (Path descendant : descendants) {
+      entries.add(new LocalStorageEntry(descendant));
+    }
+    return entries;
+  }
+
   @Override
   public String readFile(String path) throws IOException {
     return Files.readString(Paths.get(path));

@@ -83,6 +83,19 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
   /** Mimics: gcloud storage ls {gcsPath} */
   @Override
   public List<UltimaStorageEntry> ls(String gcsPath) throws IOException {
+    return list(gcsPath, false);
+  }
+
+  /**
+   * Mimics: gcloud storage ls -r {gcsPath}. Every object under the path is returned in one
+   * (paginated) listing, instead of one listing per sub-folder.
+   */
+  @Override
+  public List<UltimaStorageEntry> lsRecursive(String gcsPath) throws IOException {
+    return list(gcsPath, true);
+  }
+
+  private List<UltimaStorageEntry> list(String gcsPath, boolean recursive) throws IOException {
     String[] parts = parseGcsPath(gcsPath);
     String bucket = parts[0];
     String runPath = parts[1];
@@ -91,9 +104,11 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
     if (!runPath.isEmpty()) {
       options.add(Storage.BlobListOption.prefix(runPath));
     }
-    // delimiter("/") makes the listing non-recursive: objects whose names contain a '/' after the
-    // prefix are collapsed into virtual directory entries rather than being enumerated.
-    options.add(Storage.BlobListOption.delimiter("/"));
+    if (!recursive) {
+      // delimiter("/") makes the listing non-recursive: objects whose names contain a '/' after
+      // the prefix are collapsed into virtual directory entries rather than being enumerated.
+      options.add(Storage.BlobListOption.delimiter("/"));
+    }
 
     List<UltimaStorageEntry> entries = new ArrayList<>();
     try {
@@ -101,7 +116,14 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
       storage
           .list(bucket, options.toArray(new Storage.BlobListOption[0]))
           .iterateAll()
-          .forEach(blob -> entries.add(new GcsStorageEntry(blob)));
+          .forEach(
+              blob -> {
+                // A recursive listing also returns a placeholder object for the prefix itself, if
+                // one exists; it isn't an entry under the path
+                if (!blob.getName().equals(runPath)) {
+                  entries.add(new GcsStorageEntry(blob));
+                }
+              });
     } catch (StorageException e) {
       gcs_request_failed.labelValues(bucket).inc();
       gcs_consecutive_failures.labelValues(bucket).inc();
@@ -173,7 +195,9 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
 
     @Override
     public boolean isDirectory() {
-      return blob.isDirectory();
+      // Prefixes collapsed by a delimiter listing are directories; so are the zero-byte "folder/"
+      // placeholder objects some tools create, which a recursive listing returns as plain blobs
+      return blob.isDirectory() || blob.getName().endsWith("/");
     }
 
     @Override
