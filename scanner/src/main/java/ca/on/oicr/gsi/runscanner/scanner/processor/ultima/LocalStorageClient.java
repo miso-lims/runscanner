@@ -2,6 +2,7 @@ package ca.on.oicr.gsi.runscanner.scanner.processor.ultima;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -44,6 +45,9 @@ public class LocalStorageClient implements UltimaStorageClient {
     List<Path> descendants;
     try (Stream<Path> stream = Files.walk(dir)) {
       descendants = stream.filter(p -> !p.equals(dir)).toList();
+    } catch (UncheckedIOException e) {
+      // Unwrap so the caller marks the pipeline run SCAN_ERROR
+      throw e.getCause();
     }
     List<UltimaStorageEntry> entries = new ArrayList<>();
     for (Path descendant : descendants) {
