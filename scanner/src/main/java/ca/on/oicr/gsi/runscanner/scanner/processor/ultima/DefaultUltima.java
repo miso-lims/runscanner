@@ -457,9 +457,9 @@ public class DefaultUltima extends RunProcessor {
       List<UltimaAnalysisUnit> emSeqUnits,
       boolean readCramStats)
       throws IOException {
-    for (UltimaStorageEntry folder : storageClient.ls(runFolder)) {
-      if (!folder.isDirectory()) continue; // no run level files are expected
-      String folderName = folder.getName();
+    for (Map.Entry<String, List<UltimaStorageEntry>> barcodeFolder :
+        listFilesByBarcodeFolder(runFolder).entrySet()) {
+      String folderName = barcodeFolder.getKey();
 
       // Folder name: {runId}-{library}-{barcode}
       // Split on the first and last '-', library names can contain dashes
@@ -471,8 +471,7 @@ public class DefaultUltima extends RunProcessor {
       String library = libBarcode.substring(0, lastDash);
       String barcode = libBarcode.substring(lastDash + 1);
 
-      AnalysisFiles barcodeFiles =
-          buildAnalysisFiles(storageClient.ls(folder.getFullPath()), readCramStats);
+      AnalysisFiles barcodeFiles = buildAnalysisFiles(barcodeFolder.getValue(), readCramStats);
 
       UltimaAnalysisUnit cramUnit = new UltimaAnalysisUnit();
       cramUnit.setBarcode(barcode);
@@ -489,6 +488,42 @@ public class DefaultUltima extends RunProcessor {
         emSeqUnits.add(emSeqUnit);
       }
     }
+  }
+
+  /**
+   * Recursively lists the run folder and groups the files by barcode folder (the run folder's
+   * immediate sub-folders).
+   *
+   * @return the files directly inside each barcode folder, keyed by barcode folder name. A barcode
+   *     folder with no files maps to an empty list. Run-level files and files nested deeper than a
+   *     barcode folder are left out.
+   */
+  private Map<String, List<UltimaStorageEntry>> listFilesByBarcodeFolder(String runFolder)
+      throws IOException {
+    List<UltimaStorageEntry> entries = storageClient.lsRecursive(runFolder);
+    Map<String, List<UltimaStorageEntry>> filesByFolderPath = new HashMap<>();
+    Map<String, List<UltimaStorageEntry>> filesByFolderName = new LinkedHashMap<>();
+    for (UltimaStorageEntry entry : entries) {
+      if (entry.isDirectory() && parentPath(entry).equals(runFolder)) {
+        List<UltimaStorageEntry> files = new ArrayList<>();
+        filesByFolderPath.put(entry.getFullPath(), files);
+        filesByFolderName.put(entry.getName(), files);
+      }
+    }
+    for (UltimaStorageEntry entry : entries) {
+      List<UltimaStorageEntry> files = filesByFolderPath.get(parentPath(entry));
+      if (!entry.isDirectory() && files != null) {
+        files.add(entry);
+      }
+    }
+    return filesByFolderName;
+  }
+
+  /** The full path of the folder containing this entry, ending with '/'. */
+  private static String parentPath(UltimaStorageEntry entry) {
+    String fullPath = entry.getFullPath();
+    int end = fullPath.endsWith("/") ? fullPath.length() - 1 : fullPath.length();
+    return fullPath.substring(0, fullPath.lastIndexOf('/', end - 1) + 1);
   }
 
   /** Create AnalysisFile for the CRAM and EmSeq analysis files found in a single barcode folder. */

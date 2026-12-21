@@ -3,6 +3,7 @@ package ca.on.oicr.gsi.runscanner.scanner.processor.ultima;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.BlobId;
+import com.google.cloud.storage.BlobInfo;
 import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageException;
 import com.google.cloud.storage.StorageOptions;
@@ -15,7 +16,9 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,9 +83,26 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
     this.storage = StorageOptions.newBuilder().setCredentials(credentials).build().getService();
   }
 
+  GoogleBucketStorageClient(Storage storage) {
+    this.storage = storage;
+  }
+
   /** Mimics: gcloud storage ls {gcsPath} */
   @Override
   public List<UltimaStorageEntry> ls(String gcsPath) throws IOException {
+    return list(gcsPath, false);
+  }
+
+  /**
+   * Mimics: gcloud storage ls -r {gcsPath}. Every object under the path is returned in one
+   * (paginated) listing. Folder entries are built from the objects' names.
+   */
+  @Override
+  public List<UltimaStorageEntry> lsRecursive(String gcsPath) throws IOException {
+    return list(gcsPath, true);
+  }
+
+  private List<UltimaStorageEntry> list(String gcsPath, boolean recursive) throws IOException {
     String[] parts = parseGcsPath(gcsPath);
     String bucket = parts[0];
     String runPath = parts[1];
@@ -91,17 +111,29 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
     if (!runPath.isEmpty()) {
       options.add(Storage.BlobListOption.prefix(runPath));
     }
-    // delimiter("/") makes the listing non-recursive: objects whose names contain a '/' after the
-    // prefix are collapsed into virtual directory entries rather than being enumerated.
-    options.add(Storage.BlobListOption.delimiter("/"));
+    if (!recursive) {
+      // delimiter("/") makes the listing non-recursive: objects whose names contain a '/' after
+      // the prefix are collapsed into virtual directory entries rather than being enumerated.
+      options.add(Storage.BlobListOption.delimiter("/"));
+    }
 
     List<UltimaStorageEntry> entries = new ArrayList<>();
+    Set<String> folderNames = new HashSet<>();
     try {
       gcs_ls_requests.labelValues(bucket).inc();
-      storage
-          .list(bucket, options.toArray(new Storage.BlobListOption[0]))
-          .iterateAll()
-          .forEach(blob -> entries.add(new GcsStorageEntry(blob)));
+      for (Blob blob :
+          storage.list(bucket, options.toArray(new Storage.BlobListOption[0])).iterateAll()) {
+        String name = blob.getName();
+        // The placeholder object for the listed path itself isn't an entry under the path
+        if (name.equals(runPath)) continue;
+        if (recursive) {
+          addFolders(bucket, runPath, name, folderNames, entries);
+        }
+        // A recursive listing gets folders from object names, so skip folder placeholder objects
+        if (!recursive || !name.endsWith("/")) {
+          entries.add(new GcsStorageEntry(blob));
+        }
+      }
     } catch (StorageException e) {
       gcs_request_failed.labelValues(bucket).inc();
       gcs_consecutive_failures.labelValues(bucket).inc();
@@ -110,6 +142,23 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
     gcs_consecutive_failures.labelValues(bucket).set(0);
     gcs_last_success_time.labelValues(bucket).set(Instant.now().getEpochSecond());
     return entries;
+  }
+
+  /** Adds an entry for each folder in the object's name under runPath, if not already added. */
+  private static void addFolders(
+      String bucket,
+      String runPath,
+      String name,
+      Set<String> folderNames,
+      List<UltimaStorageEntry> entries) {
+    int slashIdx = name.indexOf('/', runPath.length());
+    while (slashIdx >= 0) {
+      String folderName = name.substring(0, slashIdx + 1);
+      if (folderNames.add(folderName)) {
+        entries.add(new GcsStorageEntry(BlobInfo.newBuilder(bucket, folderName).build()));
+      }
+      slashIdx = name.indexOf('/', slashIdx + 1);
+    }
   }
 
   /** Mimics: gcloud storage cat {gcsPath} */
@@ -159,10 +208,10 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
   }
 
   private static class GcsStorageEntry implements UltimaStorageEntry {
-    private final Blob blob;
+    private final BlobInfo blob;
     private final URI path;
 
-    GcsStorageEntry(Blob blob) {
+    GcsStorageEntry(BlobInfo blob) {
       this.blob = blob;
       try {
         this.path = new URI("gs", blob.getBucket(), "/" + blob.getName(), null);
@@ -173,7 +222,8 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
 
     @Override
     public boolean isDirectory() {
-      return blob.isDirectory();
+      // Prefixes from a delimiter listing, and folders built from object names (ending in '/')
+      return blob.isDirectory() || blob.getName().endsWith("/");
     }
 
     @Override
@@ -193,7 +243,8 @@ public class GoogleBucketStorageClient implements UltimaStorageClient {
 
     @Override
     public long getSize() {
-      return blob.getSize();
+      // Folders built from object names have no size
+      return blob.getSize() == null ? 0 : blob.getSize();
     }
 
     @Override

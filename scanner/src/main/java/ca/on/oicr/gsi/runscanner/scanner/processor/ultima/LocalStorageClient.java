@@ -2,8 +2,10 @@ package ca.on.oicr.gsi.runscanner.scanner.processor.ultima;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -17,7 +19,7 @@ import java.util.zip.CRC32C;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Lists Ultima run output from a local filesystem directory. */
+/** Lists and reads Ultima run output in a local filesystem directory. */
 public class LocalStorageClient implements UltimaStorageClient {
 
   private static final Logger log = LoggerFactory.getLogger(LocalStorageClient.class);
@@ -33,6 +35,24 @@ public class LocalStorageClient implements UltimaStorageClient {
     List<UltimaStorageEntry> entries = new ArrayList<>();
     for (Path child : children) {
       entries.add(new LocalStorageEntry(child));
+    }
+    return entries;
+  }
+
+  /** Mimics: ls -RL {path}. Includes files and directories, but not {path} itself. */
+  @Override
+  public List<UltimaStorageEntry> lsRecursive(String path) throws IOException {
+    Path dir = Paths.get(path);
+    List<Path> descendants;
+    try (Stream<Path> stream = Files.walk(dir, FileVisitOption.FOLLOW_LINKS)) {
+      descendants = stream.filter(p -> !p.equals(dir)).toList();
+    } catch (UncheckedIOException e) {
+      // Unwrap so the caller marks the pipeline run SCAN_ERROR
+      throw e.getCause();
+    }
+    List<UltimaStorageEntry> entries = new ArrayList<>();
+    for (Path descendant : descendants) {
+      entries.add(new LocalStorageEntry(descendant));
     }
     return entries;
   }
@@ -90,7 +110,9 @@ public class LocalStorageClient implements UltimaStorageClient {
 
     @Override
     public String getFullPath() {
-      return path.toAbsolutePath().toString();
+      String fullPath = path.toAbsolutePath().toString();
+      // Folder paths end with '/', as expected by UltimaStorageEntry
+      return directory ? fullPath + "/" : fullPath;
     }
 
     @Override
@@ -105,8 +127,7 @@ public class LocalStorageClient implements UltimaStorageClient {
 
     @Override
     public String getCrc32cBase64Checksum() throws IOException {
-      // Computed on demand: ls() also lists folders whose files are never used, and reading every
-      // file (e.g. multi-GB CRAMs) on each scan would be expensive
+      // Computed on demand: listings include files that are never used, e.g. multi-GB CRAMs
       return directory ? null : computeCrc32cBase64Checksum(path);
     }
 
