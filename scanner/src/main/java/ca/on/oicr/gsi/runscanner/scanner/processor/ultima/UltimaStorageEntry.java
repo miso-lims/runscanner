@@ -4,17 +4,17 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 
-/**
- * One entry (file or directory) returned by {@link UltimaStorageClient#ls(String)}, abstracting
- * over Google Cloud Storage blobs and local filesystem entries.
- */
+/** One file or folder returned by an {@link UltimaStorageClient} listing. */
 public interface UltimaStorageEntry {
   boolean isDirectory();
 
   /** The last path segment (folder/file name), with no trailing slash. */
   String getName();
 
-  /** The full path for this entry */
+  /**
+   * The full path for this entry, which can be passed back to {@link UltimaStorageClient}. Folder
+   * paths end with '/'; file paths don't.
+   */
   String getFullPath();
 
   /** The structured path to store on the resulting DTO. */

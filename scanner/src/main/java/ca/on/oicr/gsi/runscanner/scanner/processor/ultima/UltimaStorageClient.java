@@ -3,20 +3,15 @@ package ca.on.oicr.gsi.runscanner.scanner.processor.ultima;
 import java.io.IOException;
 import java.util.List;
 
-/**
- * Lists the contents of a directory-like path for Ultima run output, whether backed by a Google
- * Cloud Storage bucket or a local filesystem directory.
- */
+/** Lists and reads Ultima run output in a directory-like storage location. */
 public interface UltimaStorageClient {
 
-  /** Lists the immediate children (files and folders) of a path. */
+  /** Lists the immediate children (files and folders) of a path, in no particular order. */
   List<UltimaStorageEntry> ls(String path) throws IOException;
 
   /**
-   * Lists every entry under a path, at any depth, in a single request where the backend allows it.
-   * Files are always included. Folders are included only where the backend has them as real entries
-   * (local directories, GCS folder placeholder objects); GCS otherwise has no folders, so callers
-   * should derive the folder structure from each file's {@link UltimaStorageEntry#getFullPath()}.
+   * Lists every file and folder under a path, at any depth, in no particular order. Every folder
+   * under the path is included, even if it is empty. The path itself is not included.
    */
   List<UltimaStorageEntry> lsRecursive(String path) throws IOException;
 

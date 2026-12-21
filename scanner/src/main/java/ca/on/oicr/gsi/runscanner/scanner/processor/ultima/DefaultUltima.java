@@ -491,52 +491,39 @@ public class DefaultUltima extends RunProcessor {
   }
 
   /**
-   * Lists everything in the run folder with a single recursive listing, rather than one listing per
-   * barcode folder, and groups the files by the barcode folder they are in.
+   * Recursively lists the run folder and groups the files by barcode folder (the run folder's
+   * immediate sub-folders).
    *
-   * @return the files directly inside each barcode folder (the run folder's immediate sub-folders),
-   *     sorted by name, keyed by barcode folder name and sorted by it. A barcode folder with no
-   *     files maps to an empty list. Run-level files and files nested deeper than a barcode folder
-   *     are left out, as they were when each barcode folder was listed separately.
+   * @return the files directly inside each barcode folder, keyed by barcode folder name. A barcode
+   *     folder with no files maps to an empty list. Run-level files and files nested deeper than a
+   *     barcode folder are left out.
    */
-  private SortedMap<String, List<UltimaStorageEntry>> listFilesByBarcodeFolder(String runFolder)
+  private Map<String, List<UltimaStorageEntry>> listFilesByBarcodeFolder(String runFolder)
       throws IOException {
-    String prefix = runFolder.endsWith("/") ? runFolder : runFolder + "/";
-    SortedMap<String, List<UltimaStorageEntry>> filesByFolder = new TreeMap<>();
-    for (UltimaStorageEntry entry : storageClient.lsRecursive(runFolder)) {
-      String fullPath = entry.getFullPath();
-      if (!fullPath.startsWith(prefix)) {
-        log.warn("Ignoring {}: not under run folder {}", fullPath, runFolder);
-        continue;
-      }
-      // Path relative to the run folder: {barcodeFolder}/{file}; strip the trailing '/' that GCS
-      // folder placeholders have
-      String relativePath = fullPath.substring(prefix.length());
-      if (relativePath.endsWith("/")) {
-        relativePath = relativePath.substring(0, relativePath.length() - 1);
-      }
-      if (relativePath.isEmpty()) continue;
-      int slashIdx = relativePath.indexOf('/');
-      if (slashIdx < 0) {
-        // An entry directly in the run folder: no run level files are expected, but a folder
-        // here is a barcode folder, even if it has no files yet
-        if (entry.isDirectory()) {
-          filesByFolder.computeIfAbsent(relativePath, k -> new ArrayList<>());
-        }
-        continue;
-      }
-      List<UltimaStorageEntry> folderFiles =
-          filesByFolder.computeIfAbsent(
-              relativePath.substring(0, slashIdx), k -> new ArrayList<>());
-      boolean directlyInFolder = relativePath.indexOf('/', slashIdx + 1) < 0;
-      if (directlyInFolder && !entry.isDirectory()) {
-        folderFiles.add(entry);
+    List<UltimaStorageEntry> entries = storageClient.lsRecursive(runFolder);
+    Map<String, List<UltimaStorageEntry>> filesByFolderPath = new HashMap<>();
+    Map<String, List<UltimaStorageEntry>> filesByFolderName = new LinkedHashMap<>();
+    for (UltimaStorageEntry entry : entries) {
+      if (entry.isDirectory() && parentPath(entry).equals(runFolder)) {
+        List<UltimaStorageEntry> files = new ArrayList<>();
+        filesByFolderPath.put(entry.getFullPath(), files);
+        filesByFolderName.put(entry.getName(), files);
       }
     }
-    filesByFolder
-        .values()
-        .forEach(files -> files.sort(Comparator.comparing(UltimaStorageEntry::getName)));
-    return filesByFolder;
+    for (UltimaStorageEntry entry : entries) {
+      List<UltimaStorageEntry> files = filesByFolderPath.get(parentPath(entry));
+      if (!entry.isDirectory() && files != null) {
+        files.add(entry);
+      }
+    }
+    return filesByFolderName;
+  }
+
+  /** The full path of the folder containing this entry, ending with '/'. */
+  private static String parentPath(UltimaStorageEntry entry) {
+    String fullPath = entry.getFullPath();
+    int end = fullPath.endsWith("/") ? fullPath.length() - 1 : fullPath.length();
+    return fullPath.substring(0, fullPath.lastIndexOf('/', end - 1) + 1);
   }
 
   /** Create AnalysisFile for the CRAM and EmSeq analysis files found in a single barcode folder. */
